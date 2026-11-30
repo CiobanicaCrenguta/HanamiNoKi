@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Hanami</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="fonts.css">
+<link rel="stylesheet" href="game.css">
+<link rel="modulepreload" href="game.js">
+</head>
+<body data-mode="garden">
+<div class="scene" id="scene">
+  <div class="rays" id="rays"></div>
+  <div class="stars" aria-hidden="true"><i class="st st1"></i><i class="st st2"></i><i class="st st3"></i></div>
+  <div class="sun" id="sun"></div>
+  <svg class="moon" id="moon" viewBox="0 0 100 100" aria-hidden="true"><defs><radialGradient id="moonH"><stop offset=".35" stop-color="#F2F0EA" stop-opacity=".3"/><stop offset="1" stop-color="#F2F0EA" stop-opacity="0"/></radialGradient></defs><circle cx="50" cy="50" r="50" fill="url(#moonH)"/><image href="art/moon.webp" x="21" y="21" width="58" height="58"/></svg>
+  <svg class="birds" id="birds" viewBox="0 0 120 40" aria-hidden="true"></svg>
+  <div class="cloudlayer" id="clouds" aria-hidden="true"></div>
+  <div class="strip" data-depth="0.12" id="L0"></div>
+  <div class="strip" data-depth="0.28" id="L1"></div>
+  <div class="strip" data-depth="0.5" id="L2"></div>
+  <div class="strip" data-depth="1" id="L3"></div>
+  <canvas class="grain" id="grain" aria-hidden="true"></canvas>
+  <svg class="frame" viewBox="0 0 400 300" aria-hidden="true" id="frame"></svg>
+</div>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs id="flowerDefs"></defs></svg>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs id="artDefs"></defs></svg>
+<div class="stage" id="stage"></div>
+<canvas id="petals" aria-hidden="true"></canvas>
+<main class="map" id="map" aria-label="The garden path" aria-hidden="true"><div class="world" id="world"></div></main>
+<section class="card" id="card" aria-hidden="true" aria-labelledby="cTitle">
+  <div class="cHead"><h2 id="cTitle">Sunday's tree</h2><span class="seal" aria-hidden="true">満開</span></div>
+  <p class="cScore"><b id="cMoves">14</b>moves<span class="cGain" id="cGain"></span></p>
+  <p class="cPar" id="cPar">Par is 12.</p>
+  <p class="cRank" id="cRankT">Better than 72% of today's gardeners.</p>
+  <div class="cStreak" id="cStreak"><p><b id="cDays">93</b><span id="cDaysL">days in a row</span></p>
+    <div class="mcal" id="cCal"></div></div>
+  <div class="cBtns"><button class="cMain" id="cShare">Share result</button><button class="cAlt" id="cZen">Zen garden</button></div>
+  <div class="cFoot"><p id="cNext">New tree in 6 h 12 min</p></div>
+  <p class="cNote" id="cNote">Percentile and streak are sample numbers in this preview.</p>
+</section>
+<section class="card" id="lCard" aria-hidden="true" aria-labelledby="lTitle">
+  <div class="cHead"><h2 id="lTitle">Level 1</h2><span class="seal" aria-hidden="true">満開</span></div>
+  <div class="lStars" id="lStars" role="img" aria-label="3 of 3 petals"></div>
+  <p class="cScore"><b id="lMoves">0</b>moves<span class="cGain" id="lGain"></span></p>
+  <p class="cPar" id="lPar">Par is 0.</p>
+  <div class="cBtns"><button class="cMain" id="lNext">Next level</button><button class="cAlt" id="lMap">Garden</button></div>
+</section>
+<section class="sheet" id="sheet" aria-hidden="true">
+  <div class="sPanel" role="dialog" aria-modal="true" aria-label="Profile and leaderboard">
+    <div class="sTop"><div class="tabs" role="tablist"><button role="tab" id="tYou" aria-selected="true" aria-controls="pYou">You</button><button role="tab" id="tBoard" aria-selected="false" aria-controls="pBoard">Leaderboard</button></div>
+      <button class="sClose" id="sClose" aria-label="Close"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+    <div class="sBody" id="pYou" role="tabpanel">
+      <div class="who"><span class="ava big" id="pAva" aria-hidden="true">C</span><div><h2 id="pName">u/crenguta</h2><p id="pSince">Gardener since August 2026</p></div></div>
+      <div class="stats">
+        <div><b id="sStreak">93</b><span>days in a row</span></div>
+        <div><b id="sTrees">412</b><span>trees grown</span></div>
+        <div><b id="sPoints">12,480</b><span>points</span></div>
+        <button id="sRank" aria-label="See the leaderboard"><b>#128</b><span>in the world ›</span></button>
+      </div>
+      <h3>Your streak</h3>
+      <div class="mcal" id="pCal"></div>
+      <h3>Points</h3>
+      <ul class="tiers">
+        <li><b>Sprout</b><span>small trees</span><em>up to 90</em></li>
+        <li><b>Sapling</b><span>medium trees</span><em>up to 180</em></li>
+        <li><b>Grand tree</b><span>the biggest ones</span><em>up to 280</em></li>
+      </ul>
+      <p class="tierNote">Finish at par or under for half again as many points. Today's tree counts double.</p>
+      <div class="setting"><span id="soundLbl">Sound</span><button class="switch" id="sSound" role="switch" aria-checked="true" aria-labelledby="soundLbl"></button></div>
+    </div>
+    <div class="sBody" id="pBoard" role="tabpanel" hidden>
+      <div class="period" role="group" aria-label="Period"><button data-p="week" aria-pressed="true">This week</button><button data-p="all" aria-pressed="false">All time</button></div>
+      <ol class="lbList" id="lbList"></ol>
+      <div class="meRow" id="meRow"></div>
+      <p class="sNote" id="sNote">Sample players and numbers in this preview.</p>
+    </div>
+  </div>
+</section>
+<div class="vol" id="vol" hidden><button class="volMute" id="volMute" aria-pressed="false">Mute</button><input type="range" id="volR" min="0" max="100" step="5" value="60" aria-label="Volume"><span id="volN" aria-hidden="true">60</span></div>
+<div class="gain" id="gain" aria-live="polite"><b id="gainN"></b><span id="gainT"></span></div>
+<header class="hud top">
+  <div class="mark"><span class="seal" aria-hidden="true">花見</span>Hanami</div>
+  <div class="tally" id="tally" role="img" aria-label="Petals collected"><img src="art/fall1.webp" alt=""><span id="tallyN">0</span></div>
+  <button class="btn snd" id="snd" aria-label="Sound" aria-haspopup="true" aria-expanded="false" aria-controls="vol"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 9v6h4l5 4V5L8 9Z" fill="currentColor" stroke="none"/><path class="w1" d="M16 9.5a3.6 3.6 0 0 1 0 5"/><path class="w2" d="M18.6 7a7.2 7.2 0 0 1 0 10"/><path class="wx" d="M16.5 9.5l5 5M21.5 9.5l-5 5"/></svg></button><button class="btn" id="me" aria-label="Your profile and the leaderboard" aria-haspopup="dialog"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="8.5" r="3.6"/><path d="M4.8 19.5c1.2-3.6 4-5.4 7.2-5.4s6 1.8 7.2 5.4"/></svg></button>
+</header>
+<section class="ui" aria-label="Game status">
+<div class="season" id="season"><b id="seasonK"></b><span id="seasonN"></span></div>
+<p class="hint" id="hint">Tap a piece to turn it. Join every bud to the trunk.</p>
+<div class="hud bottom">
+  <div class="stat"><b id="moves">0</b>moves</div>
+  <div class="stat" id="right"><b id="orchard">0</b>trees in your orchard</div>
+</div>
+</section>
+<nav class="tabbar" id="tabbar" aria-label="Play">
+  <button data-m="daily"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.5 5.5l1.7 1.7M16.8 16.8l1.7 1.7M5.5 18.5l1.7-1.7M16.8 7.2l1.7-1.7"/></svg>Today</button>
+  <button data-m="level"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6 21c0-4 12-3 12-7s-12-3-12-7 6-4 6-4"/><circle cx="12" cy="3.2" r="1.2" fill="currentColor"/></svg>Garden</button>
+  <button data-m="zen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M19.4 8.4A8 8 0 1 0 20 12.6"/></svg>Zen</button>
+</nav>
+<script src="game.js" type="module"></script>
+</body>
+</html>

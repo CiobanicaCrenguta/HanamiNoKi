@@ -1,0 +1,26 @@
+/* The inline post in the feed. It has to paint fast and stay still unless touched:
+   one static SVG print, eight CSS petals, no animation loop, no images. */
+:root{--washi:#FBEDE9;--momo:#E58C9E;--beni:#D33A55;--sumi:#2A2233;--plum:#5E3550;--ground:#3A2535;
+  --display:"Shippori Mincho B1",serif;--ui:"Figtree",system-ui,sans-serif}
+*{box-sizing:border-box;margin:0;min-width:0}
+html,body{height:100%}
+body{background:var(--ground);font:500 16px/1.4 var(--ui);color:var(--sumi);overflow:hidden}
+.card{position:relative;height:100%;min-height:340px;display:grid;grid-template-rows:1fr auto;overflow:hidden}
+.print{position:relative;overflow:hidden;background:linear-gradient(#E3879A,#EFAFB8 22%,#F7D6D6 48%,var(--washi) 70%)}
+.print svg{position:absolute;inset:0;width:100%;height:100%}
+.top{position:absolute;left:16px;right:16px;top:14px;display:flex;justify-content:space-between;align-items:center;z-index:2}
+.mark{display:flex;align-items:center;gap:8px;margin:0;font:800 20px/1 var(--display)}
+.seal{font:800 12px/1 var(--display);writing-mode:vertical-rl;background:#C02D48;color:var(--washi);padding:4px 3px;border-radius:4px;transform:rotate(-4deg)}
+.streak{display:grid;justify-items:end;gap:5px}.streak span{font-size:12px;font-weight:600;color:var(--sumi)}.streak svg.cal{display:block;position:static;width:auto;height:auto}
+.count{position:absolute;left:0;right:0;bottom:6px;text-align:center;color:var(--washi);font-size:13px;z-index:2}
+.count b{font:800 22px/1 var(--display);margin-right:6px}
+.panel{background:var(--ground);color:var(--washi);padding:14px 16px 16px;display:grid;grid-template-columns:1fr auto;gap:10px 10px;align-items:center}
+.play{grid-column:1;height:48px;border:0;border-radius:12px;background:var(--washi);color:var(--sumi);font:600 17px/1 var(--ui);cursor:pointer}
+.zen{height:48px;padding:0 18px;border-radius:12px;border:1.5px solid rgba(251,237,233,.4);background:none;color:var(--washi);font:600 16px/1 var(--ui);cursor:pointer}
+.play:focus-visible,.zen:focus-visible{outline:2px solid var(--momo);outline-offset:2px}
+.play:active,.zen:active{transform:scale(.97)}
+.meta{grid-column:1/-1;font-size:13px;color:#D9BFC8;display:flex;justify-content:space-between;gap:12px}
+.petal{position:absolute;top:-20px;width:12px;height:12px;background:url(art/fall1.webp) center/contain no-repeat;z-index:1;
+  animation:fall var(--d) linear var(--dl) infinite;opacity:.85}
+@keyframes fall{0%{transform:translate(0,0) rotate(0)}100%{transform:translate(-90px,420px) rotate(320deg)}}
+@media (prefers-reduced-motion:reduce){.petal{animation:none;display:none}}

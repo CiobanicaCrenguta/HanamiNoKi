@@ -1,0 +1,22 @@
+/** Every Redis key the app uses, in one place. `uid` is a t2_ id. */
+export const K = {
+  /** hash: moves, par, points, at (a user's solve of one daily tree) */
+  dailySolve: (uid: string, day: string) => `u:${uid}:d:${day}`,
+  /** zset member=uid score=moves: today's results, for "better than X%" */
+  dayMoves: (day: string) => `d:${day}:moves`,
+  /** counter: trees grown by everyone that day (the community tree) */
+  blossoms: (day: string) => `d:${day}:blossoms`,
+  /** zset member=day score=dayNum: the month calendar */
+  days: (uid: string) => `u:${uid}:days`,
+  /** zset member=uid score=points */
+  lbAll: 'lb:all',
+  lbWeek: (week: string) => `lb:w:${week}`,
+  /** hash level → best moves on the garden path */
+  levels: (uid: string) => `u:${uid}:lv`,
+  /** hash: points, trees, streak, best, last, since, band, storms, lv (highest level solved) */
+  stats: (uid: string) => `u:${uid}:stats`,
+  /** hash: name, avatar, at (display data, refreshed daily) */
+  user: (uid: string) => `user:${uid}`,
+  /** hash: n, shape, seed, d, par (the zen tree issued to this user) */
+  zen: (uid: string) => `u:${uid}:zen`,
+} as const
