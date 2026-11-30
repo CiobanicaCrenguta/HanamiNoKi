@@ -33,5 +33,8 @@
   },
   "scripts": {
     "dev": "npm run watch"
+  },
+  "dev": {
+    "subreddit": "hanami_daily_dev"
   }
 }
