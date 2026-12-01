@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Hanami</title>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="fonts.css">
@@ -24,28 +24,24 @@
   <canvas class="grain" id="grain" aria-hidden="true"></canvas>
   <svg class="frame" viewBox="0 0 400 300" aria-hidden="true" id="frame"></svg>
 </div>
-<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs id="flowerDefs"></defs></svg>
-<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs id="artDefs"></defs></svg>
-<div class="stage" id="stage"></div>
+<svg width="0" height="0" class="defs" aria-hidden="true"><defs id="flowerDefs"></defs></svg>
+<svg width="0" height="0" class="defs" aria-hidden="true"><defs id="artDefs"></defs></svg>
+<main class="stage" id="stage" aria-label="The tree"></main>
 <canvas id="petals" aria-hidden="true"></canvas>
-<main class="map" id="map" aria-label="The garden path" aria-hidden="true"><div class="world" id="world"></div></main>
+<section class="map" id="map" aria-label="The garden path" aria-hidden="true"><div class="world" id="world"></div></section>
 <section class="card" id="card" aria-hidden="true" aria-labelledby="cTitle">
-  <div class="cHead"><h2 id="cTitle">Sunday's tree</h2><span class="seal" aria-hidden="true">満開</span></div>
-  <p class="cScore"><b id="cMoves">14</b>moves<span class="cGain" id="cGain"></span></p>
-  <p class="cPar" id="cPar">Par is 12.</p>
+  <div class="cHead"><span class="seal" aria-hidden="true">満開</span><h2 id="cTitle">Sunday's tree</h2><button class="sClose" id="cClose" aria-label="Close"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+  <div class="cNums"><p><b id="cMoves">14</b><span>moves</span></p><p><b id="cParN">12</b><span id="cPar">par</span></p><span class="cGain" id="cGain"></span></div>
   <p class="cRank" id="cRankT">Better than 72% of today's gardeners.</p>
+  <div class="cBar" id="cBar" aria-hidden="true"><i></i></div>
   <div class="cStreak" id="cStreak"><p><b id="cDays">93</b><span id="cDaysL">days in a row</span></p>
     <div class="mcal" id="cCal"></div></div>
-  <div class="cBtns"><button class="cMain" id="cShare">Share result</button><button class="cAlt" id="cZen">Zen garden</button></div>
+  <div class="cBtns"><button class="cMain" id="cGarden">Garden path</button><button class="cAlt" id="cZen">Zen garden</button></div>
   <div class="cFoot"><p id="cNext">New tree in 6 h 12 min</p></div>
   <p class="cNote" id="cNote">Percentile and streak are sample numbers in this preview.</p>
 </section>
-<section class="card" id="lCard" aria-hidden="true" aria-labelledby="lTitle">
-  <div class="cHead"><h2 id="lTitle">Level 1</h2><span class="seal" aria-hidden="true">満開</span></div>
-  <div class="lStars" id="lStars" role="img" aria-label="3 of 3 petals"></div>
-  <p class="cScore"><b id="lMoves">0</b>moves<span class="cGain" id="lGain"></span></p>
-  <p class="cPar" id="lPar">Par is 0.</p>
-  <div class="cBtns"><button class="cMain" id="lNext">Next level</button><button class="cAlt" id="lMap">Garden</button></div>
+<section class="lDone" id="lCard" aria-hidden="true" aria-label="Level grown">
+  <div class="lStars" id="lStars" role="img" aria-label="3 of 3 petals"></div><button class="lNext" id="lNext">Next level</button>
 </section>
 <section class="sheet" id="sheet" aria-hidden="true">
   <div class="sPanel" role="dialog" aria-modal="true" aria-label="Profile and leaderboard">
@@ -61,11 +57,13 @@
       </div>
       <h3>Your streak</h3>
       <div class="mcal" id="pCal"></div>
+      <button class="cAlt pShare" id="pShare">Share your streak</button>
       <h3>Points</h3>
       <ul class="tiers">
-        <li><b>Sprout</b><span>small trees</span><em>up to 90</em></li>
-        <li><b>Sapling</b><span>medium trees</span><em>up to 180</em></li>
-        <li><b>Grand tree</b><span>the biggest ones</span><em>up to 280</em></li>
+        <li><b>Sprout</b><span>small trees</span><em>up to 140</em></li>
+        <li><b>Sapling</b><span>medium trees</span><em>up to 300</em></li>
+        <li><b>Grand tree</b><span>big ones</span><em>up to 550</em></li>
+        <li><b>Storm</b><span>the hardest</span><em>550 and more</em></li>
       </ul>
       <p class="tierNote">Finish at par or under for half again as many points. Today's tree counts double.</p>
       <div class="setting"><span id="soundLbl">Sound</span><button class="switch" id="sSound" role="switch" aria-checked="true" aria-labelledby="soundLbl"></button></div>
@@ -81,7 +79,7 @@
 <div class="vol" id="vol" hidden><button class="volMute" id="volMute" aria-pressed="false">Mute</button><input type="range" id="volR" min="0" max="100" step="5" value="60" aria-label="Volume"><span id="volN" aria-hidden="true">60</span></div>
 <div class="gain" id="gain" aria-live="polite"><b id="gainN"></b><span id="gainT"></span></div>
 <header class="hud top">
-  <div class="mark"><span class="seal" aria-hidden="true">花見</span>Hanami</div>
+  <h1 class="mark"><span class="seal" aria-hidden="true">花見</span>Hanami</h1>
   <div class="tally" id="tally" role="img" aria-label="Petals collected"><img src="art/fall1.webp" alt=""><span id="tallyN">0</span></div>
   <button class="btn snd" id="snd" aria-label="Sound" aria-haspopup="true" aria-expanded="false" aria-controls="vol"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 9v6h4l5 4V5L8 9Z" fill="currentColor" stroke="none"/><path class="w1" d="M16 9.5a3.6 3.6 0 0 1 0 5"/><path class="w2" d="M18.6 7a7.2 7.2 0 0 1 0 10"/><path class="wx" d="M16.5 9.5l5 5M21.5 9.5l-5 5"/></svg></button><button class="btn" id="me" aria-label="Your profile and the leaderboard" aria-haspopup="dialog"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="8.5" r="3.6"/><path d="M4.8 19.5c1.2-3.6 4-5.4 7.2-5.4s6 1.8 7.2 5.4"/></svg></button>
 </header>
@@ -89,8 +87,8 @@
 <div class="season" id="season"><b id="seasonK"></b><span id="seasonN"></span></div>
 <p class="hint" id="hint">Tap a piece to turn it. Join every bud to the trunk.</p>
 <div class="hud bottom">
-  <div class="stat"><b id="moves">0</b>moves</div>
-  <div class="stat" id="right"><b id="orchard">0</b>trees in your orchard</div>
+  <div class="stat"><b id="moves">0</b><span id="movesL">moves</span></div>
+  <div class="stat" id="right"><b id="orchard">0</b><span id="orchardL">trees in your orchard</span></div>
 </div>
 </section>
 <nav class="tabbar" id="tabbar" aria-label="Play">

@@ -29,6 +29,14 @@ export class FakeRedis {
   async expire(k: string, s: number) {
     this.ttl.set(k, s)
   }
+  async del(...keys: string[]) {
+    for (const k of keys) {
+      this.str.delete(k)
+      this.hash.delete(k)
+      this.zset.delete(k)
+      this.ttl.delete(k)
+    }
+  }
   private h(k: string): Map<string, string> {
     let m = this.hash.get(k)
     if (!m) {
@@ -51,6 +59,11 @@ export class FakeRedis {
       m.set(f, v)
     }
     return added
+  }
+  async hDel(k: string, fs: string[]) {
+    let n = 0
+    for (const f of fs) if (this.hash.get(k)?.delete(f)) n++
+    return n
   }
   async hSetNX(k: string, f: string, v: string) {
     const m = this.h(k)
@@ -106,14 +119,21 @@ export class FakeRedis {
     k: string,
     start: number | string,
     stop: number | string,
-    opts?: {by: 'score' | 'lex' | 'rank'; reverse?: boolean},
+    opts?: {
+      by: 'score' | 'lex' | 'rank'
+      reverse?: boolean
+      limit?: {offset: number; count: number}
+    },
   ) {
     let all = this.sorted(k)
     if (opts?.by === 'score') {
       const v = (x: number | string) =>
         x === '+inf' ? Infinity : x === '-inf' ? -Infinity : Number(x)
       all = all.filter(m => m.score >= v(start) && m.score <= v(stop))
-      return opts.reverse ? all.reverse() : all
+      if (opts.reverse) all.reverse()
+      // like Devvit's client: at most 1000 members unless a limit is given
+      const {offset, count} = opts.limit ?? {count: 1000, offset: 0}
+      return all.slice(offset, offset + count)
     }
     if (opts?.reverse) all.reverse()
     const s = Number(start)

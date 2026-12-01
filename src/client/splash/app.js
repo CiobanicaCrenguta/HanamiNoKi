@@ -1,10 +1,10 @@
 // Ported from design/splash.html.
 {
-// Sample numbers for this preview; the real splash reads them from the app server.
-// live numbers from the app server in the Reddit build; sample numbers in the design preview
-const S=globalThis.__hanamiSplash;
-const blossoms=S?S.today.blossoms:1284;
-const streak=S?S.me.streak:93;
+// Live numbers from the app server in the Reddit build; sample numbers in the design preview.
+// On Reddit, a server that hasn't answered yet gives null: the splash shows what it knows for sure
+// (today's shape, the countdown), never sample numbers, and fills the rest in when the answer comes.
+const S0=globalThis.__hanamiSplash,PREVIEW=S0===undefined;
+const WEEK=['grand','diamond','crown','crown','canopy','canopy','grand'];
 const DAYS=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'],BRANCHES={sprout:7,diamond:13,crown:17,canopy:24,grand:31};
 const SKP='M0 -2C-10 -8 -12 -21 -4.5 -27.5Q-1.5 -27 0 -22Q1.5 -27 4.5 -27.5C12 -21 10 -8 0 -2Z';
 // streak calendar like GitHub's, but each day is a small sakura: rows Mon..Sun, columns are weeks, newest week on the right
@@ -17,16 +17,18 @@ const flowerRow=(lv,cell,gap)=>{const st=cell+gap,w=7*st-gap,look=v=>v<0?'opacit
 // sample history (the app server sends the real one): the last `streak` days played, a patchier stretch before
 const sampleDays=(weeks,dow,streak,seed)=>{let a=seed|0;const r=()=>{a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296};
   const n=(weeks-1)*7+dow+1;return [...Array(n)].map((_,i)=>i>=n-streak||r()<.55?1+Math.floor(r()*3):0)};
-{const e=document.getElementById('streak'),now=new Date(),dow=(now.getUTCDay()+6)%7;
+function paintStreak(S){const e=document.getElementById('streak'),now=new Date(),dow=(now.getUTCDay()+6)%7,streak=S?S.me.streak:93;
+  e.style.visibility=S||PREVIEW?'':'hidden';if(!S&&!PREVIEW)return;
   const played=S?new Set(S.week):null,key=i=>{const d=new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth(),now.getUTCDate()-(dow-i)));return d.toISOString().slice(0,10)};
   const wk=played?[...Array(dow+1)].map((_,i)=>played.has(key(i))?3:0):sampleDays(1,dow,streak,7);
   const label=streak?`${streak} ${streak===1?'day':'days'} in a row`:'Start a streak today';
   e.innerHTML=flowerRow([...wk,...Array(6-dow).fill(-1)],15,3)+`<span>${label}</span>`;e.setAttribute('aria-label',label)}
-{const d=new Date(),shape=S?S.today.tree.shape:'grand';document.getElementById('what').textContent=`${DAYS[S?d.getUTCDay():0]}'s tree: ${BRANCHES[shape]||17} branches`;
-  const tick=()=>{const n=new Date(),t=Date.UTC(n.getUTCFullYear(),n.getUTCMonth(),n.getUTCDate()+1)-n;document.getElementById('next').textContent=`New tree in ${Math.floor(t/36e5)} h ${Math.floor(t%36e5/6e4)} min`};
-  if(S){tick();setInterval(tick,30000)}
+{const tick=()=>{const n=new Date(),t=Date.UTC(n.getUTCFullYear(),n.getUTCMonth(),n.getUTCDate()+1)-n;document.getElementById('next').textContent=`New tree in ${Math.floor(t/36e5)} h ${Math.floor(t%36e5/6e4)} min`};
+  tick();setInterval(tick,30000)}
+function paintToday(S){const day=PREVIEW&&!S?0:new Date().getUTCDay(),shape=S?S.today.tree.shape:PREVIEW?'grand':WEEK[day];
+  document.getElementById('what').textContent=`${DAYS[day]}'s tree: ${BRANCHES[shape]||17} branches`;
   if(S&&S.today.result){const r=S.today.result;document.getElementById('play').textContent='See your tree';document.getElementById('what').textContent=`Solved in ${r.moves} moves, par ${r.par}`}}
-const R=(a=>()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296})(29);
+let R;const seedR=()=>{R=(a=>()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296})(29)};seedR();
 const f=n=>n.toFixed(1);
 // the post's picture: the sakura in full bloom in the garden, the sun rising behind its crown, a few
 // trees further off on the hills. The view always keeps its whole 300-unit height and widens with
@@ -50,7 +52,8 @@ const FAR=peaks([192,170,183,158,178,166,186,172,181,162,184,154,176,165,186,170
 const tree=(x,foot,h,o)=>`<image href="art/tree.webp" x="${f(x-h*.4)}" y="${f(foot-h*.958)}" width="${f(h*.8387)}" height="${f(h)}"${o?` opacity="${o}"`:''}/>`;
 const cloud=(k,x,y,w,h,o)=>`<image href="art/cloud${k}_dusk.webp" x="${f(x)}" y="${f(y)}" width="${w}" height="${h}" opacity="${o}"/>`;
 let sceneW=0;
-const paint=()=>{const r=scene.getBoundingClientRect(),W=Math.max(240,Math.round(300*(r.width||400)/(r.height||300)));
+// paints once per width: the picture doesn't change with the day's numbers, only with the post's size
+function drawScene(){const r=scene.getBoundingClientRect(),W=Math.max(240,Math.round(300*(r.width||400)/(r.height||300)));
   if(W===sceneW)return;sceneW=W;
   const c=W/2,G=252,TH=206,sy=G-TH*.958+TH*.358; // G: garden ground at the trunk, TH: the tree's height, sy: the sun behind the crown
   scene.setAttribute('viewBox',`0 0 ${W} 300`);
@@ -76,13 +79,17 @@ const paint=()=>{const r=scene.getBoundingClientRect(),W=Math.max(240,Math.round
   <ellipse cx="${f(c+4)}" cy="${G+3}" rx="86" ry="9" fill="url(#shade)"/>
   ${tree(c,G,TH)}
   <image href="art/ground.webp" x="${f(c-132)}" y="${G-11}" width="264" height="22"/>
-  <image href="art/ground.webp" x="${f(c-330)}" y="263" width="300" height="20" opacity=".4"/><image href="art/ground.webp" x="${f(c+40)}" y="266" width="300" height="20" opacity=".35"/>`};
-paint();new ResizeObserver(paint).observe(scene);
+  <image href="art/ground.webp" x="${f(c-330)}" y="263" width="300" height="20" opacity=".4"/><image href="art/ground.webp" x="${f(c+40)}" y="266" width="300" height="20" opacity=".35"/>`}
+new ResizeObserver(()=>drawScene()).observe(scene);
 // eight petals, each its own lane and pace
 const sec=document.querySelector('.print');for(let i=0;i<8;i++){const p=document.createElement('i');p.className='petal';p.style.left=(10+i*12+R()*6)+'%';p.style.setProperty('--d',(6+R()*5).toFixed(1)+'s');p.style.setProperty('--dl',(-R()*8).toFixed(1)+'s');sec.appendChild(p)}
-document.getElementById('blossoms').textContent=blossoms.toLocaleString('en-US');
+// everything that comes from the server, painted again when a late answer arrives
+function paint(S){paintStreak(S);paintToday(S);const b=S?S.today.blossoms:PREVIEW?1284:0;drawScene();
+  document.getElementById('count').classList.toggle('wait',!S&&!PREVIEW);document.getElementById('blossoms').textContent=b.toLocaleString('en-US');
+  if(S&&S.levels&&S.levels.max)document.getElementById('zen').textContent=`Garden, level ${Math.min(150,S.levels.max+1)}`}
+paint(S0||null);globalThis.__hanamiSplashLate=paint;
 // in the app these call requestExpandedMode(event,'game') with the chosen mode
 // the second door leads to the garden path, at the level you're on
-if(S&&S.levels&&S.levels.max)document.getElementById('zen').textContent=`Garden, level ${Math.min(150,S.levels.max+1)}`;
+
 for(const id of ['play','zen'])document.getElementById(id).addEventListener('click',()=>{document.getElementById(id).textContent=id==='play'?'Opening today’s tree':'Opening the garden'});
 }

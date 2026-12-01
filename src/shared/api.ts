@@ -117,6 +117,8 @@ export const Endpoint = {
   LevelSolve: 'api/level/solve',
   Levels: 'api/levels',
   OnAppInstall: 'internal/on/app/install',
+  /** The scheduler, at 00:01 UTC (devvit.json scheduler.tasks.daily-post). */
+  OnCronDailyPost: 'internal/cron/daily-post',
   OnMenuNewPost: 'internal/on/menu/new-post',
   Profile: 'api/profile',
   ZenSolve: 'api/zen/solve',
@@ -129,6 +131,7 @@ export const EndpointMethod = {
   [Endpoint.LevelSolve]: 'POST',
   [Endpoint.Levels]: 'GET',
   [Endpoint.OnAppInstall]: 'POST',
+  [Endpoint.OnCronDailyPost]: 'POST',
   [Endpoint.OnMenuNewPost]: 'POST',
   [Endpoint.Profile]: 'GET',
   [Endpoint.ZenSolve]: 'POST',

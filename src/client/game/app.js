@@ -1,4 +1,7 @@
 // Ported verbatim from design/index.html; split into modules step by step.
+// focus rings for keyboard players only: the game moves focus (into a level, a card, the sheet), and after a tap
+// that ring reads as a red highlight on a tile
+{const h=document.documentElement;h.dataset.input='pointer';addEventListener('keydown',e=>{if(!e.metaKey&&!e.ctrlKey)h.dataset.input='key'},true);addEventListener('pointerdown',()=>{h.dataset.input='pointer'},true)}
 // the app server: present in the Reddit build, absent in the design preview (sample data)
 const API=globalThis.__hanamiApi;
 const live={me:null,today:null,zen:null,zenNext:null};
@@ -213,7 +216,7 @@ function turn(p,c,b){
   p.rot[c]=(p.rot[c]+1)%4; p.turns[c]++; b.firstChild.style.transform=`rotate(${p.turns[c]*90}deg)`;
   b.classList.add('press'); setTimeout(()=>b.classList.remove('press'),120); b.classList.remove('nudge'); armNudge(p);
   const rp=document.createElement('span');rp.className='ripple';b.appendChild(rp);setTimeout(()=>rp.remove(),600);
-  moves++; p.taps[c]++; p.log.push(c); const mv=$('moves'); mv.textContent=moves; mv.classList.remove('hop'); void mv.offsetWidth; mv.classList.add('hop'); tick();
+  moves++; p.taps[c]++; p.log.push(c); const mv=$('moves'); mv.textContent=moves; $('movesL').textContent=moves===1?'move':'moves'; mv.classList.remove('hop'); void mv.offsetWidth; mv.classList.add('hop'); tick();
   if(update(p,false)){p.done=true;setTimeout(()=>finish(p),380)}
 }
 
@@ -272,16 +275,16 @@ function finish(p){
   requestAnimationFrame(()=>requestAnimationFrame(()=>p.el.classList.add('blooming')));
   const maxD=Math.max(...p.cells.map(c=>p.depth[c])); if(!p.quiet) for(let i=0;i<Math.min(9,maxD+4);i++) setTimeout(()=>note(i+2,.6),520+i*115);
   setTimeout(()=>burst(VW/2,p.top+h*.45,46),900);
-  if(!p.quiet){orchard++;const o=$('orchard');if(o)o.textContent=orchard}
+  if(!p.quiet){orchard++;const o=$('orchard');if(o){o.textContent=orchard;$('orchardL').textContent=orchardL()}}
   const local=p.quiet?0:treePoints(p,moves,p.mode==='daily'?2:1);
   if(p.mode==='daily'){
     if(!p.quiet){daily={moves,par:p.goal,date:p.date,gain:local};
-      if(API)p.sent=API.solveDaily({day:dayKey(todayUTC()),taps:p.log}).then(r=>{if(!r)return;daily={...daily,moves:r.result.moves,par:r.result.par,gain:r.result.points,result:r.result};live.me=r.me;points=r.me.points;STREAK=r.me.streak;hist().add(dayKey(todayUTC()));if($('card').classList.contains('show'))showCard()})
+      if(API)p.sent=send('solveDaily',{day:p.day,taps:p.log},r=>{daily={...daily,moves:r.result.moves,par:r.result.par,gain:r.result.points,result:r.result};live.me=r.me;points=r.me.points;STREAK=r.me.streak;hist().add(p.day);if($('card').classList.contains('show'))showCard()})
       else points+=local}
-    setTimeout(()=>showCard(),p.quiet?200:1700);return}
+    setTimeout(()=>{if(cur===p&&!mapOn)showCard()},p.quiet?200:1700);return}
   if(p.mode==='level'){if(!p.quiet)levelSolved(p);return}
   const mv=moves;
-  if(!p.quiet&&API&&p.zn){if(live.zen&&live.zen.n===p.zn)live.zen=null;p.sent=API.solveZen({n:p.zn,taps:p.log}).then(r=>{if(!r)return;live.me=r.me;points=r.me.points;live.zenNext=r.next;live.zen=r.next;if(r.gained)showGain(r.gained,p,mv,r.next&&p.spec?p.spec.tier:null)})}
+  if(!p.quiet&&API&&p.zn){if(live.zen&&live.zen.n===p.zn)live.zen=null;p.sent=send('solveZen',{n:p.zn,taps:p.log},r=>{live.me=r.me;points=r.me.points;live.zenNext=r.next;live.zen=r.next;if(r.gained)showGain(r.gained,p,mv,r.next&&p.spec?p.spec.tier:null)})}
   else if(local){points+=local;showGain(local,p,mv)}
   p.skipAt=performance.now()+1300; p.timer=setTimeout(()=>next(p),3400);
   setTimeout(async()=>{if(p.sent)await Promise.race([p.sent,new Promise(r=>setTimeout(r,1800))]);if(!p.leaving&&!p.prepared){const t=makeZen();t.el.style.visibility='hidden';placeTree(t,VW*1.15);p.prepared=t}},1250);
@@ -289,11 +292,28 @@ function finish(p){
 // once the bloom has landed, a tap anywhere moves on to the next sapling
 addEventListener('pointerdown',()=>{const p=cur;if(!mapOn&&p&&p.done&&!p.leaving&&p.skipAt&&performance.now()>p.skipAt){clearTimeout(p.timer);next(p)}});
 
+/* ---------- solves that could not be sent (no network, a timeout) wait here and go out again:
+   on the next start, and when the connection comes back; the server drops what is stale (409) ---------- */
+const OUTBOX='hanami.outbox';
+const outbox=()=>{try{const a=JSON.parse(localStorage.getItem(OUTBOX)||'[]');return Array.isArray(a)?a:[]}catch(e){return []}};
+const saveOut=a=>{try{if(a.length)localStorage.setItem(OUTBOX,JSON.stringify(a.slice(-20)));else localStorage.removeItem(OUTBOX)}catch(e){}};
+function send(ep,body,ok){if(!API)return Promise.resolve();
+  return API[ep](body).then(r=>{if(r){ok&&ok(r);return r}saveOut([...outbox(),{ep,body,t:Date.now(),n:0}])})}
+let flushing=false;
+async function flushOut(){const q=outbox();if(!API||flushing||!q.length)return;flushing=true;const keep=[];let level=false;
+  for(const it of q){const r=await API[it.ep](it.body).catch(()=>undefined);
+    if(r){if(r.me){live.me=r.me;points=r.me.points;STREAK=r.me.streak}if(it.ep==='solveLevel')level=true}else if(++it.n<4&&Date.now()-it.t<2*864e5)keep.push(it)}
+  saveOut(keep);flushing=false;if(level){const v=await API.levels();if(v)setLV(v)}}
+addEventListener('online',()=>flushOut());
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)flushOut()});
+
 /* ---------- the app server (absent in the design preview, which runs on sample data) ---------- */
 function acceptInit(r){live.me=r.me;live.today=r.today;if(r.me.name){live.zen=r.zen;if(r.levels)setLV(r.levels)}points=r.me.points;STREAK=r.me.streak;
   if(r.today.result)daily={moves:r.today.result.moves,par:r.today.result.par,date:new Date(),gain:r.today.result.points,result:r.today.result}}
-function dailyTree(){const d=new Date(),key=d.getUTCFullYear()*10000+(d.getUTCMonth()+1)*100+d.getUTCDate();
-  const t=buildTree(SHAPES[WEEK[d.getUTCDay()]],key,'daily');t.mode='daily';t.date=d;if(live.today)t.goal=live.today.tree.par;return t}
+function dailyTree(){const T=live.today;
+  if(T){const d=new Date(T.day+'T12:00:00Z'),t=buildTree(SHAPES[T.tree.shape],T.tree.seed,'daily');t.mode='daily';t.date=d;t.day=T.day;t.goal=T.tree.par;return t}
+  const d=new Date(),key=d.getUTCFullYear()*10000+(d.getUTCMonth()+1)*100+d.getUTCDate();
+  const t=buildTree(SHAPES[WEEK[d.getUTCDay()]],key,'daily');t.mode='daily';t.date=d;t.day=dayKey(d);return t}
 function zenFromSpec(z){const t=buildTree(SHAPES[z.tree.shape],z.tree.seed,'zen');t.mode='zen';t.zn=z.n;t.goal=z.tree.par;t.spec=z.tree;return t}
 
 /* ---------- points: bigger, harder trees are worth more; at or under par earns half again ---------- */
@@ -313,9 +333,9 @@ function next(old,mode='zen',L=0){
   else if(mode==='daily')fresh=dailyTree();
   else if(mode==='level')fresh=levelTree(L);
   else fresh=makeZen();
-  if(mode==='level'){const si=epOf(L)%3;if(si!==seasonIx)setSeason(si,false);setTimeout(()=>levelBanner(L),reduce?0:900)}
+  if(mode==='level')setTimeout(()=>levelBanner(L),reduce?0:900)
   placeTree(fresh,span); cur=fresh; setMode(mode);
-  moves=0; $('moves').textContent=0;
+  moves=0; $('moves').textContent=0; $('movesL').textContent='moves';
   if(mode==='daily'&&daily){setTimeout(()=>{if(cur===fresh){window.__hanami.solve(true)}},dur+50)}
   setTimeout(()=>$('scene').classList.remove('warm'),700);
   const ease=t=>t<.5?4*t*t*t:1-(-2*t+2)**3/2;
@@ -323,7 +343,7 @@ function next(old,mode='zen',L=0){
     old.el.style.transform=`translateX(${-span*e}px)`; fresh.el.style.transform=`translateX(${span*(1-e)}px)`;
     if(k<1)requestAnimationFrame(step);else{old.el.remove();busy=false;sliding=false;
       if(old.done) addOrchardTree(old);
-      if(mode!=='level'){const si=Math.floor(orchard/SEASON_EVERY)%SEASONS.length; if(si!==seasonIx) setTimeout(()=>setSeason(si,true),150)}}})(t0);
+      const si=mode==='level'?epOf(L)%3:Math.floor(orchard/SEASON_EVERY)%SEASONS.length; if(si!==seasonIx) setTimeout(()=>setSeason(si,mode!=='level'),150)}})(t0);
 }
 // the finished tree joins the mid hill as a miniature of itself, at the spot it grew
 // the zen tree the server issued (and still expects) comes back whenever you return to Zen
@@ -339,7 +359,8 @@ function addOrchardTree(p){
 let daily=null;
 function setTab(m){for(const b of document.querySelectorAll('.tabbar button'))b.toggleAttribute('aria-current',false),b.dataset.m===m&&b.setAttribute('aria-current','page')}
 function setMode(m){if(!mapOn)setTab(m);
-  $('right').innerHTML=m==='daily'||m==='level'?`<b>${cur.goal}</b>par`:`<b id="orchard">${orchard}</b>trees in your orchard`}
+  $('right').innerHTML=m==='daily'||m==='level'?`<b>${cur.goal}</b>par`:`<b id="orchard">${orchard}</b><span id="orchardL">${orchardL()}</span>`}
+function orchardL(){return `${orchard===1?'tree':'trees'} in your orchard`}
 // Today, Garden and Zen are always one tap away; a tree that is mid-slide finishes its slide first
 $('tabbar').addEventListener('pointerdown',e=>e.stopPropagation());
 for(const b of document.querySelectorAll('.tabbar button'))b.addEventListener('click',e=>{e.stopPropagation();audioInit();const m=b.dataset.m;
@@ -350,16 +371,26 @@ function hideCardOf(m){if(m==='daily'&&cur.done&&daily)showCard();else if(m!=='d
 const DAYS=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
 function untilNext(){const n=new Date(),t=Date.UTC(n.getUTCFullYear(),n.getUTCMonth(),n.getUTCDate()+1)-n,h=Math.floor(t/36e5),m=Math.floor(t%36e5/6e4);return `${h} h ${m} min`}
 function showCard(){const d=daily,day=DAYS[d.date.getUTCDay()];
-  $('cTitle').textContent=`${day}'s tree`; $('cMoves').textContent=d.moves; $('cPar').textContent=d.moves<=d.par?`Perfect. Par is ${d.par}.`:`Par is ${d.par}.`;
+  $('cTitle').textContent=`${day}'s tree`; $('cMoves').textContent=d.moves; $('cParN').textContent=d.par; $('cPar').textContent=d.moves<=d.par?'par, perfect':'par';
   $('cNext').textContent=`New tree in ${untilNext()}`;
   hist().add(dayKey(todayUTC()));$('cCal')._view=0;$('cDays').textContent=STREAK.toLocaleString('en-US');$('cDaysL').textContent=STREAK===1?'day in a row':'days in a row';drawMonth($('cCal'));
   if(API){$('cNote').hidden=true;if(!HIST_LIVE)API.profile().then(r=>{if(r){HIST=new Set(r.days);HIST.add(dayKey(todayUTC()));HIST_LIVE=true;drawMonth($('cCal'))}})}
   $('cGain').textContent=d.gain?`+${d.gain.toLocaleString('en-US')} points`:'';
-  if(API){const r=d.result;$('cRankT').textContent=!r?'Saving your tree…':r.players<=1?'You are the first gardener today.':`Better than ${r.betterThan}% of today's ${r.players.toLocaleString('en-US')} gardeners.`}
-  $('card').classList.add('show'); $('card').setAttribute('aria-hidden','false')}
+  const r=API?d.result:{players:2,betterThan:72},bar=$('cBar');
+  if(API)$('cRankT').textContent=!r?'Saving your tree…':r.players<=1?'You are the first gardener today.':`Better than ${r.betterThan}% of today's ${r.players.toLocaleString('en-US')} gardeners.`;
+  bar.hidden=!r||r.players<=1;const fill=bar.firstChild;fill.style.width=$('card').classList.contains('show')&&r?`${r.betterThan}%`:'0';
+  $('card').classList.add('show'); $('card').setAttribute('aria-hidden','false');if(r)requestAnimationFrame(()=>requestAnimationFrame(()=>{fill.style.width=`${r.betterThan}%`}))}
 function hideCard(){for(const id of ['card','lCard']){$(id).classList.remove('show');$(id).setAttribute('aria-hidden','true')}}
-$('cShare').addEventListener('click',async e=>{e.stopPropagation();const d=daily,t=`Hanami, ${DAYS[d.date.getUTCDay()]}'s tree\n${d.moves} moves, par ${d.par}\n${STREAK} days in a row`;
-  try{await navigator.clipboard.writeText(t);$('cShare').textContent='Copied'}catch{$('cShare').textContent='Copy blocked here'}setTimeout(()=>$('cShare').textContent='Share result',1800)});
+// copy: the old selection route first, synchronously inside the tap (Reddit's
+// app webviews often refuse the async clipboard), then the clipboard API
+function copySync(t){const a=document.createElement('textarea'),f=document.activeElement;a.value=t;a.setAttribute('readonly','');a.style.cssText='position:fixed;top:0;left:0;width:1px;height:1px;opacity:0';document.body.append(a);a.select();a.setSelectionRange(0,t.length);let ok=false;try{ok=document.execCommand('copy')}catch{}a.remove();f&&f.focus&&f.focus({preventScroll:true});return ok}
+// sharing lives on the profile: your streak and points, and today's tree once it is grown
+$('pShare').addEventListener('click',async()=>{const b=$('pShare'),d=daily,r=d&&d.result,n=STREAK;
+  const t=`Hanami 花見: ${n} ${n===1?'day':'days'} in a row, ${points.toLocaleString('en-US')} points`+(d?`\n${DAYS[d.date.getUTCDay()]}'s tree in ${d.moves} moves, par ${d.par}${r&&r.players>1?`, better than ${r.betterThan}% of ${r.players.toLocaleString('en-US')} gardeners`:''}`:'');
+  let ok=copySync(t);if(!ok&&navigator.clipboard)ok=await navigator.clipboard.writeText(t).then(()=>true,()=>false);
+  b.textContent=ok?'Copied':'Copy blocked here';clearTimeout(b._t);b._t=setTimeout(()=>b.textContent='Share your streak',1800)});
+$('cClose').addEventListener('click',e=>{e.stopPropagation();hideCard();document.querySelector('.tabbar button[data-m="daily"]').focus({preventScroll:true})});
+$('cGarden').addEventListener('click',e=>{e.stopPropagation();openMap()});
 $('cZen').addEventListener('click',e=>{e.stopPropagation();next(cur,'zen')});
 $('card').addEventListener('pointerdown',e=>e.stopPropagation());
 
@@ -374,7 +405,63 @@ const SEASONS=[
   {k:'夜',n:'Night',v:{sunO:0,moonO:1,rayC:'255,255,255',s1:'#0F1431',s2:'#1D2853',s3:'#33457C',s4:'#5B6EA3',sunP:'#E6E2D3',sunW:'#FFF4D6',far1:'#0E1430',far2:'#27325C',pag:'#0B1028',l1:'#3A406E',l2:'#2D3159',l3a:'#1F1E3C',l3b:'#14122A',grass:'#3C3C6E',grassHi:'#5E62A0',cloud:'#2C3563',cloudInk:'#9AA4D2',mark:'#FBEDE9',river:'#3E4880',ripple:'#D9E0FF',glow:.6,rays:0,m1:'#34437A',m2:'#2C3868',m3:'#242E58',m4:'#1C2548',pill:'rgba(15,20,49,.5)',tile:'rgba(222,226,243,.95)',tileOn:'rgba(238,232,244,.97)'}},
 ];
 const SEASON_EVERY=6; let seasonIx=0;
-function setSeason(i,announce){seasonIx=i;const S=SEASONS[i],st=document.documentElement.style;for(const [k,v] of Object.entries(S.v))st.setProperty('--'+k,v);for(const c of CLOUDS)c.el.src=cloudSrc(c);for(const im of document.querySelectorAll('image.lant'))im.setAttribute('href',`art/lantern_${CL_SEASON[i]}.webp`);
+// The time of day changes as one crossfade the GPU can do alone: each landscape strip keeps the old light while a
+// copy of it, drawn once in the new light, fades in over it (opacity only, no repaint per frame); a veil keeps the
+// old sky over the new one and fades away; sun, moon, stars and rays fade their own opacity; clouds and the lantern
+// crossfade their pictures after decoding them. Everything runs on the same clock.
+// colours used outside the scene live on the few elements that read them, never on :root (a change there restyles
+// the whole page, the garden map included: a 90 ms frame at 4x CPU)
+const DAYT=2600,SCENE=$('scene'),ROOT_ONLY=new Set(['pill','tile','tileOn']),HOMES={tile:['stage'],tileOn:['stage'],pill:['season','gain'],mark:['season','gain']};
+const SCENE_VARS=Object.keys(SEASONS[0].v).filter(k=>!ROOT_ONLY.has(k));
+const setVars=(el,v)=>{for(const k of SCENE_VARS)el.style.setProperty('--'+k,String(v[k]))},clearVars=el=>{for(const k of SCENE_VARS)el.style.removeProperty('--'+k)};
+setVars(SCENE,SEASONS[0].v);
+if(!SEASONS[0].v.rays)$('rays').classList.add('rest');
+const fade=el=>{el.style.transition=`opacity ${DAYT}ms ease-in-out`},settle=el=>{getComputedStyle(el).opacity};
+function crossfade(old,n,done){const go=()=>requestAnimationFrame(()=>{fade(old);fade(n);n.style.opacity='1';old.style.opacity='0';
+    setTimeout(()=>{old.remove();n.style.transition='';done&&done()},DAYT+80)});
+  n.style.opacity='0';old.after(n);settle(n);const d=n.decode?n.decode():Promise.resolve();d.then(go,go)}
+// a strip's copy gets its own names for what it refers to (gradients, its <use> group), so it never borrows the
+// original's gradients; the names flip back and forth between transitions
+const REF_ATTRS=['fill','stroke','style','href','mask','clip-path','filter'],flip=id=>id.endsWith('__2')?id.slice(0,-3):id+'__2';
+function twinOf(s,v){const t=s.cloneNode(true),els=[...t.querySelectorAll('*')],refs=new Set(),map=new Map();
+  for(const e of els)for(const a of REF_ATTRS){const x=e.getAttribute(a);if(x&&x.includes('#'))for(const m of x.matchAll(/#([\w-]+)/g))refs.add(m[1])}
+  for(const e of els)if(e.id&&refs.has(e.id)){const n=flip(e.id);map.set(e.id,n);e.id=n}
+  if(map.size)for(const e of els)for(const a of REF_ATTRS){const x=e.getAttribute(a);if(x&&x.includes('#'))e.setAttribute(a,x.replace(/#([\w-]+)/g,(m,id)=>map.has(id)?'#'+map.get(id):m))}
+  for(const g of t.querySelectorAll('.grow'))g.classList.remove('grow');
+  setVars(t,v);t.style.opacity='0';t.style.transform=s.style.transform;return t}
+function finishTwin(s){const t=s._twin;if(!t)return;clearTimeout(s._tt);const k=strips.indexOf(s);s._twin=null;
+  if(k<0){t.remove();return} // never leave a copy behind
+  strips[k]=t;t._x=s._x;s.remove();clearVars(t);t.style.transition='';t.style.opacity=''}
+// a newer change of light stops an older one where it is: its copies finish at once, its remaining steps never run
+let seasonGen=0;
+function setSeason(i,announce,instant){const was=SEASONS[seasonIx].v;seasonIx=i;const S=SEASONS[i];
+  for(const [k,ids] of Object.entries(HOMES))for(const id of ids)$(id).style.setProperty('--'+k,String(S.v[k]));document.querySelector('.hud.top').style.setProperty('--mark',S.v.mark);
+  const gen=++seasonGen;for(const s of [...strips])finishTwin(s);
+  const soft=!instant&&!reduce&&!document.hidden;
+  if(soft){
+    // the old sky stays on top of the new one and fades away
+    const veil=document.createElement('div');veil.className='skyold';veil.style.background=`linear-gradient(${was.s1} 0%,${was.s2} 16%,${was.s3} 34%,${was.s4} 56%)`;SCENE.prepend(veil);settle(veil);
+    requestAnimationFrame(()=>{fade(veil);veil.style.opacity='0';setTimeout(()=>veil.remove(),DAYT+80)});
+    for(const s of strips)setVars(s,was);
+    // one copy per frame, so no single frame draws all four strips
+    let k=0;const step=()=>{if(gen!==seasonGen)return;const s=strips[k];if(s&&!s._twin){const t=twinOf(s,S.v);s.after(t);settle(t);s._twin=t;
+        requestAnimationFrame(()=>{fade(t);t.style.opacity='1'});s._tt=setTimeout(()=>finishTwin(s),DAYT+60)}
+      if(++k<strips.length)requestAnimationFrame(step)};
+    requestAnimationFrame(step)}
+  setVars(SCENE,S.v);if(!soft)for(const s of strips)clearVars(s);
+  // the rays only turn while they can be seen
+  const rays=$('rays');clearTimeout(rays._t);if(S.v.rays>0)rays.classList.remove('rest');else rays._t=setTimeout(()=>rays.classList.add('rest'),soft?DAYT+100:0);
+  for(const c of CLOUDS){const src=cloudSrc(c);if(c.el.getAttribute('src')===src)continue;
+    // a cloud out of sight just takes the new picture
+    if(!soft||c.x>innerWidth||c.x+c.w<0){if(c.old){c.old.remove();c.old=null}c.el.style.opacity='';c.el.src=src;continue}
+    if(c.old){c.old.remove();c.old=null}
+    const n=c.el.cloneNode();n.src=src;const old=c.el;c.old=old;c.el=n;crossfade(old,n,()=>{if(c.old===old)c.old=null})}
+  // the lantern: an unfinished crossfade keeps only its newest picture, then fades to this one
+  const lants=[...document.querySelectorAll('image.lant')],im=lants.pop();for(const x of lants)x.remove();
+  if(im){im.style.transition='';im.style.opacity='';const href=`art/lantern_${CL_SEASON[i]}.webp`;
+    if(im.getAttribute('href')!==href){if(!soft)im.setAttribute('href',href);
+      else{const n=im.cloneNode();n.setAttribute('href',href);const pre=new Image();pre.src=href;
+        (pre.decode?pre.decode():Promise.resolve()).catch(()=>{}).then(()=>{if(gen===seasonGen&&im.isConnected)crossfade(im,n)})}}}
   if(announce){chime();$('seasonK').textContent=S.k;$('seasonN').textContent=S.n;const e=$('season');e.classList.add('show');setTimeout(()=>e.classList.remove('show'),2600)}}
 
 /* ---------- a gentle nudge when nothing has been tapped for a while ---------- */
@@ -494,7 +581,8 @@ function newCloud(c,first){
   c.el.style.width=c.w+'px';c.el.src=cloudSrc(c);c.el.style.zIndex=big?0:1}
 for(let i=0;i<6;i++){const el=document.createElement('img');el.className='cl';el.alt='';$('clouds').appendChild(el);const c={el};newCloud(c,true);CLOUDS.push(c)}
 for(const n of CL_SEASON)for(let k=0;k<CLS.length;k++){const im=new Image();im.src=`art/cloud${k}_${n}.webp`}
-function stepClouds(dt){for(const c of CLOUDS){c.x-=c.v*dt*(1+gust*.6);if(c.x<-c.w-20)newCloud(c,false);c.el.style.transform=`translate3d(${c.x.toFixed(1)}px,${c.y.toFixed(1)}px,0)`}}
+function stepClouds(dt){for(const c of CLOUDS){c.x-=c.v*dt*(1+gust*.6);if(c.x<-c.w-20){if(c.old){c.old.remove();c.old=null}c.el.style.opacity='';newCloud(c,false)}
+  const t=`translate3d(${c.x.toFixed(1)}px,${c.y.toFixed(1)}px,0)`;c.el.style.transform=t;if(c.old)c.old.style.transform=t}}
 let gust=0,gustT=0,nextGust=4000,prev=performance.now(),px=0,ppx=0,running=true;
 // frame governor: if frames run long (slow phone, busy tab), draw fewer petals; restore when smooth again
 const gov={ema:16.7,limit:0,min:24,calm:0,next:performance.now()+2500};
@@ -506,20 +594,21 @@ addEventListener('pointermove',e=>{px=(e.clientX/innerWidth-.5)*-24});
 function loop(now){const ms=now-prev,dt=Math.min(3,ms/16.7);prev=now;govern(now,ms);
   ppx+=(px-ppx)*.05; const drift=reduce?0:now*.004;
   if(!reduce)stepClouds(dt);
-  for(const s of strips){const d=+s.dataset.depth,per=P/1000*VH,x=-(((offset+drift)*d)%per+per)%per-16+ppx*d;s._x=x;s.style.transform=`translate3d(${x.toFixed(1)}px,0,0)`}
+  for(const s of strips){const d=+s.dataset.depth,per=P/1000*VH,x=-(((offset+drift)*d)%per+per)%per-16+ppx*d;s._x=x;s.style.transform=`translate3d(${x.toFixed(1)}px,0,0)`;if(s._twin)s._twin.style.transform=s.style.transform}
   if(!reduce){
     if(now>nextGust){gustT=now;nextGust=now+7000+Math.random()*8000}
     const ge=(now-gustT)/1000;gust=ge<1.2?ge/1.2:ge<2.4?1:Math.max(0,1-(ge-2.4)/2.2);
     const wind=-.45+.3*Math.sin(now*.0007)+.2*Math.sin(now*.0017+1.3)-gust*3;
     ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,cv.width,cv.height);
     const lim=gov.limit||PT.length;
+    // over the governor's limit a petal is never cut mid-air (that read as the scene blinking): it falls out
+    // of view and only then rests; below the limit again, a resting one comes back in from the top
     for(let i=0;i<PT.length;i++){const p=PT[i];
-      if(i>=lim&&!p.bokeh){p.off=true;continue}
-      if(p.off){p.off=false;spawn(p,true)}
+      if(p.off){if(i>=lim)continue;p.off=false;spawn(p,true)}
       const sway=Math.sin(now*.0015+p.ph)*.9;
       p.vx+=(wind*p.z+sway-p.vx)*.025*dt;p.vy+=((.9+.5*p.z)*(1-gust*.5)+Math.cos(now*.002+p.ph)*.3-p.vy)*.03*dt;
       p.x+=p.vx*dt;p.y+=p.vy*dt;p.r+=(p.vr+p.vx*.004)*dt;p.f+=p.vf*dt;
-      if(p.y>H+p.s+40||p.x<-p.s-60||p.x>W*1.4+60)(p.bokeh?spawnBokeh:spawn)(p,Math.random()<.7);
+      if(p.y>H+p.s+40||p.x<-p.s-60||p.x>W*1.4+60){if(i>=lim&&!p.bokeh){p.off=true;continue}(p.bokeh?spawnBokeh:spawn)(p,Math.random()<.7)}
       drawPetal(p)}
     drawFlies(now)}
   if(running&&!mapOn)requestAnimationFrame(loop);else looping=false}
@@ -528,7 +617,8 @@ function kick(){if(!looping&&running&&!mapOn){looping=true;prev=performance.now(
 document.addEventListener('visibilitychange',()=>{running=!document.hidden;kick()});
 
 /* ---------- the garden path: levels on a hillside map, the same for everyone ---------- */
-const LEVELS=(globalThis.__hanamiLevels||[]).map(([shape,seed,par,d])=>({shape,seed,par,d}));
+// each level brings its own crown silhouette (rows joined by '/')
+const LEVELS=(globalThis.__hanamiLevels||[]).map(([mask,seed,par,d])=>({mask:mask.split('/'),seed,par,d}));
 const EP=15,LN=LEVELS.length,KIND=[{k:'昼',n:'Day'},{k:'夕',n:'Dusk'},{k:'夜',n:'Night'}];
 const epOf=L=>Math.floor((L-1)/EP);
 const starsOf=(mv,par)=>mv<=par?3:mv<=par*1.3?2:1;
@@ -537,7 +627,7 @@ let LV={best:[],max:0};
 try{const v=JSON.parse(localStorage.getItem('hanami.levels')||'null');if(v&&Array.isArray(v.best))LV=v}catch(e){}
 const saveLV=()=>{try{localStorage.setItem('hanami.levels',JSON.stringify(LV))}catch(e){}};
 // the server's progress wins; if it differs from what the map shows, the map is redrawn next time it opens
-function setLV(v){if(JSON.stringify(v)!==JSON.stringify(LV)){LV={best:v.best.map(x=>x||0),max:v.max};saveLV();M.dirty=true;$('tallyN').textContent=petalsTotal()}}
+function setLV(v){if(JSON.stringify(v)!==JSON.stringify(LV)){LV={best:v.best.map(x=>x||0),max:v.max};saveLV();M.dirty=true;$('tallyN').textContent=petalsTotal();if(mapOn)refreshMap([])}}
 const nextLevel=()=>Math.min(LN,LV.max+1);
 const petalsTotal=()=>LV.best.reduce((t,mv,i)=>t+(mv&&LEVELS[i]?starsOf(mv,LEVELS[i].par):0),0);
 let mapOn=false;
@@ -557,7 +647,7 @@ function limb(p0,p1,p2,w0,w1){const A=[],B=[];for(let k=0;k<=8;k++){const t=k/8,
 const TWIGS=[[[[30,66],[29,44],[31,18],5,1.8,15],[[30,46],[22,40],[13,26],3,1.2,13],[[30,36],[38,30],[46,19],2.8,1.1,13],[[29,56],[23,54],[18,51],1.6,.9,9]],
   [[[29,66],[33,42],[26,17],5,1.8,15],[[31,48],[40,42],[47,30],3,1.2,13],[[30,38],[22,32],[15,22],2.8,1.1,12],[[32,57],[37,56],[41,52],1.6,.9,9]],
   [[[31,66],[27,46],[33,20],5,1.8,14],[[29,44],[20,40],[12,32],3,1.2,13],[[31,40],[39,34],[44,22],2.8,1.1,13],[[33,30],[29,24],[24,20],1.4,.9,9]]];
-document.body.insertAdjacentHTML('beforeend',`<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><image id="mbud" href="art/bud.webp" width="96" height="96"/>${
+document.body.insertAdjacentHTML('beforeend',`<svg width="0" height="0" class="defs" aria-hidden="true"><defs><image id="mbud" href="art/bud.webp" width="96" height="96"/>${
   TWIGS.map((t,k)=>{const ls=t.map(([a,b,c,w0,w1])=>limb(a,b,c,w0,w1));
     return `<symbol id="tw${k}" viewBox="0 0 60 70"><path d="${ls.map(l=>l.d).join('')}" fill="currentColor"/>${ls.map((l,j)=>`<use href="#mbud" transform="translate(${f1(l.tip[0])} ${f1(l.tip[1])}) rotate(${f1(l.ang+143.5)}) scale(${(t[j][5]/96).toFixed(3)}) translate(-84 -76)"/>`).join('')}</symbol>`}).join('')}</defs></svg>`);
 
@@ -625,17 +715,20 @@ function buildMap(){
   let nodes='';for(let i=1;i<=N;i++)nodes+=nodeHTML(i);
   let signs='';for(let e=0;e<E;e++){const K=KIND[e%3];signs+=`<div class="msign" style="top:${signY(e)}px"><b aria-hidden="true">${K.k}</b><div><span>${K.n} garden</span><small>Levels ${e*EP+1}-${Math.min(LN,(e+1)*EP)}</small></div></div>`}
   signs+=N<LN?`<div class="msign" style="top:${endY}px"><b aria-hidden="true">道</b><div><span>The path climbs on</span><small>More opens at level ${N-EP+1}</small></div></div>`
-    :`<div class="msign" style="top:${endY}px"><b aria-hidden="true">頂</b><div><span>The top of the hill</span><small>More levels are on the way</small></div></div>`;
+    :`<div class="msign" style="top:${endY}px"><b aria-hidden="true">頂</b><div><span>The hilltop</span><small>More levels are on the way</small></div></div>`;
   col.innerHTML=svg+nodes+signs+`<button class="mzen" id="mzen"><img src="art/tree.webp" alt=""><div><b>Zen garden</b><small>Endless trees at your pace</small></div><span class="go" aria-hidden="true">Open</span></button>`;
   M.segs=[...col.querySelectorAll('.seg')];M.nodes=[null,...col.querySelectorAll('.lv')];M.cur=nextLevel();markAhead();
 }
 // the stretch already walked is thick with petals; the way ahead is fainter
 function markAhead(){const c=nextLevel();for(const g of M.segs)g.classList.toggle('ahead',+g.dataset.i>c)}
 // after a solve only the changed levels are redrawn; a new garden coming into view rebuilds the whole print
+// levels solved while the map was closed; all of them, and the stretch the lantern moved over, are redrawn
+const lvChanged=new Set();
 function refreshMap(changed){
   const need=Math.min(LN,(epOf(nextLevel())+2)*EP),W=$('mcol')?$('mcol').clientWidth:0;
-  if(!M.N||M.dirty||need!==M.N||(W&&Math.abs(W-M.W)>1)){M.dirty=false;buildMap();return}
-  for(const i of new Set([...changed,M.cur,nextLevel()])){const old=M.nodes[i];if(!old)continue;old.insertAdjacentHTML('afterend',nodeHTML(i));const nu=old.nextElementSibling;old.remove();M.nodes[i]=nu}
+  if(!M.N||M.dirty||need!==M.N||(W&&Math.abs(W-M.W)>1)){M.dirty=false;lvChanged.clear();buildMap();return}
+  const redo=new Set([...changed,...lvChanged]);for(let i=Math.min(M.cur,nextLevel());i<=Math.max(M.cur,nextLevel());i++)redo.add(i);lvChanged.clear();
+  for(const i of redo){const old=M.nodes[i];if(!old)continue;old.insertAdjacentHTML('afterend',nodeHTML(i));const nu=old.nextElementSibling;old.remove();M.nodes[i]=nu}
   M.cur=nextLevel();markAhead()}
 $('world').addEventListener('click',e=>{const b=e.target.closest('.lv');if(b&&!b.disabled){startLevel(+b.dataset.l);return}if(e.target.closest('#mzen')){closeMap();if(!sliding&&cur.mode!=='zen')next(cur,'zen');else setTab('zen')}});
 $('map').addEventListener('pointerdown',e=>e.stopPropagation());
@@ -651,29 +744,31 @@ function openMap(fresh){
   mapOn=true;refreshMap(fresh?[fresh]:[]);document.body.classList.add('onMap');$('map').setAttribute('aria-hidden','false');setTab('level');
   const m=$('map'),to=mYOf(nextLevel())-innerHeight*.58;
   if(fresh&&!reduce){const n=M.nodes[fresh];if(n)n.classList.add('fresh');m.scrollTop=mYOf(fresh)-innerHeight*.5;setTimeout(()=>m.scrollTo({top:to,behavior:'smooth'}),900)}else m.scrollTop=to;
-  tint()}
+  tint();const c=M.nodes[nextLevel()];if(c)setTimeout(()=>c.focus({preventScroll:true}),fresh&&!reduce?1400:60)}
 function closeMap(){if(!mapOn)return;mapOn=false;document.body.classList.remove('onMap');$('map').setAttribute('aria-hidden','true');kick()}
 function startLevel(L){if(!LEVELS[L-1]||L>LV.max+1||sliding)return;audioInit();closeMap();
   // the level you left halfway is still there, as you left it
   if(cur&&cur.mode==='level'&&cur.L===L&&!cur.done){setTab('level');return}
-  hideCard();next(cur,'level',L)}
-function levelTree(L){const l=LEVELS[L-1],t=buildTree(SHAPES[l.shape],l.seed,'zen');t.mode='level';t.L=L;t.goal=l.par;t.d=l.d;return t}
+  hideCard();next(cur,'level',L);focusTree()}
+// keyboard players land on the new tree once it has slid in
+function focusTree(){setTimeout(()=>{const a=document.activeElement;if(cur&&cur.tiles&&(!a||a===document.body||a.closest('#map,#lCard,#card')))(cur.tiles[cur.root]||cur.tiles.find(Boolean)).focus({preventScroll:true})},reduce?50:1300)}
+function levelTree(L){const l=LEVELS[L-1],t=buildTree(l.mask,l.seed,'zen');t.mode='level';t.L=L;t.goal=l.par;t.d=l.d;return t}
 function levelBanner(L){const K=KIND[epOf(L)%3];$('seasonK').textContent=L;$('seasonN').textContent=`${K.n} garden`;const e=$('season');e.classList.add('show');clearTimeout(e._t);e._t=setTimeout(()=>e.classList.remove('show'),2400)}
 // a solved level: saved here at once (guests and the preview keep it in this browser), then the server's word replaces it
 let lvl=null;
 function levelSolved(p){const L=p.L,mv=moves,l=LEVELS[L-1],prev=LV.best[L-1]||0,improved=!prev||mv<prev;
   const gained=improved?lvPoints(l.d,mv,l.par)-(prev?lvPoints(l.d,prev,l.par):0):0;
+  lvChanged.add(L);
   if(improved){LV.best[L-1]=mv;for(let i=0;i<L;i++)LV.best[i]=LV.best[i]||0;LV.max=Math.max(LV.max,L);saveLV()}
-  lvl={L,moves:mv,par:l.par,stars:starsOf(mv,l.par),gain:gained,improved,best:LV.best[L-1]};
-  if(API)p.sent=API.solveLevel({level:L,taps:p.log}).then(r=>{if(!r)return;if(r.saved){setLV(r.levels);live.me=r.me;points=r.me.points}
-    lvl={...lvl,moves:r.moves,par:r.par,stars:r.stars,gain:r.gained,improved:r.improved,best:LV.best[L-1]||r.moves};if($('lCard').classList.contains('show'))showLevelCard(true)});
-  else points+=gained;
-  setTimeout(()=>showLevelCard(),1700)}
+  lvl={L,moves:mv,par:l.par,stars:starsOf(mv,l.par),gain:gained,improved,first:!prev,best:LV.best[L-1]};
+  // the points it earned rise as a toast once the tree has bloomed, the server's word when it has one
+  const at=performance.now()+1700,toast=g=>{if(g>0)setTimeout(()=>{if(cur===p)showGain(g,p,p.mv,`Level ${L}`)},Math.max(0,at-performance.now()))};p.mv=mv;
+  if(API)p.sent=send('solveLevel',{level:L,taps:p.log},r=>{if(r.saved){setLV(r.levels);live.me=r.me;points=r.me.points}
+    lvl={...lvl,moves:r.moves,par:r.par,stars:r.stars,gain:r.gained,improved:r.improved,best:LV.best[L-1]||r.moves};toast(r.gained);if($('lCard').classList.contains('show'))showLevelCard(true)});
+  else{points+=gained;toast(gained)}
+  setTimeout(()=>{if(cur===p&&!mapOn)showLevelCard()},1700)}
 function showLevelCard(again){const d=lvl;if(!d)return;
-  $('lTitle').textContent=`Level ${d.L}`;$('lMoves').textContent=d.moves;
-  $('lPar').textContent=d.moves<=d.par?`Perfect. Par is ${d.par}.`:`Par is ${d.par}.${d.stars<3?` Finish in ${d.par} moves for all three petals.`:''}`;
-  $('lGain').textContent=d.gain?`+${d.gain.toLocaleString('en-US')} points`:d.improved?'':`Your best here is ${d.best}`;
-  $('lStars').setAttribute('aria-label',`${d.stars} of 3 petals`);
+  $('lStars').setAttribute('aria-label',`Level ${d.L}: ${d.stars} of 3 petals`);
   if(!again)$('lStars').innerHTML=[1,2,3].map(k=>`<img src="art/fall1.webp" alt=""${k>d.stars?' class="off"':` class="pop" style="animation-delay:${(.15+k*.22).toFixed(2)}s"`}>`).join('');
   else [...$('lStars').children].forEach((im,k)=>im.classList.toggle('off',k+1>d.stars));
   $('lNext').textContent=d.L<LN?'Next level':'Garden';$('lNext').dataset.to=d.L<LN?d.L+1:0;
@@ -681,7 +776,6 @@ function showLevelCard(again){const d=lvl;if(!d)return;
   if(!again){$('lCard').classList.add('show');$('lCard').setAttribute('aria-hidden','false');setTimeout(()=>$('lNext').focus({preventScroll:true}),700)}}
 $('lCard').addEventListener('pointerdown',e=>e.stopPropagation());
 $('lNext').addEventListener('click',e=>{e.stopPropagation();const to=+$('lNext').dataset.to;if(to)startLevel(to);else openMap()});
-$('lMap').addEventListener('click',e=>{e.stopPropagation();openMap(lvl&&lvl.improved?lvl.L:0)});
 $('tallyN').textContent=petalsTotal();
 // draw the map while the player is busy with a tree, so the Garden tab opens at once
 const idle=globalThis.requestIdleCallback||(f=>setTimeout(f,1));
@@ -694,7 +788,7 @@ function firstTree(){
   if(document.body.dataset.mode==='daily'){const t=dailyTree();cur=t;layout();setMode('daily');if(daily)setTimeout(()=>window.__hanami.solve(true),400)}
   else{cur=live.zen?zenFromSpec(live.zen):buildTree(SHAPES.crown,20261129);cur.mode='zen';layout();setMode('zen');if(document.body.dataset.mode==='garden')openMap()}}
 if(API){let started=false;const go=()=>{if(!started){started=true;firstTree()}};
-  API.init().then(r=>{if(r)acceptInit(r);go()});setTimeout(go,2500)}
+  API.init().then(r=>{if(r)acceptInit(r);go();if(r)flushOut()});setTimeout(go,2500)}
 else firstTree();
 
 requestAnimationFrame(loop);
@@ -743,14 +837,18 @@ function drawBoard(){if(API){const c=boardCache[period];if(c&&performance.now()-
   $('meRow').innerHTML=row(me.rank,{name:'u/crenguta (you)',trees:me.trees,pts:meP},true)}
 function tab(which){const you=which==='you';$('tYou').setAttribute('aria-selected',String(you));$('tBoard').setAttribute('aria-selected',String(!you));$('pYou').hidden=!you;$('pBoard').hidden=you;if(!you)drawBoard()}
 let sheetFrom=null;
-function fillProfile(r){const me=r.me;STREAK=me.streak;points=me.points;HIST=new Set(r.days);HIST_LIVE=true;
-  $('sStreak').textContent=me.streak.toLocaleString('en-US');$('sTrees').textContent=me.trees.toLocaleString('en-US');$('sPoints').textContent=me.points.toLocaleString('en-US');
-  $('sRank').querySelector('b').textContent=r.rankAll?`#${r.rankAll.toLocaleString('en-US')}`:'–';
+let RANK; // the last world rank the server gave, shown until a fresh one arrives
+function fillMe(me){$('sStreak').textContent=me.streak.toLocaleString('en-US');$('sTrees').textContent=me.trees.toLocaleString('en-US');$('sPoints').textContent=me.points.toLocaleString('en-US');
+  $('sRank').querySelector('b').textContent=RANK?`#${RANK.toLocaleString('en-US')}`:'–';
   $('pName').textContent=me.name?`u/${me.name}`:'Not logged in';
   $('pSince').textContent=me.since?`Gardener since ${MONTHS[+me.since.slice(5,7)-1]} ${me.since.slice(0,4)}`:me.name?'Your first tree is waiting':'Log in to Reddit to keep your streak';
-  avatar($('pAva'),me.name,me.avatar);$('pCal')._view=0;drawMonth($('pCal'))}
+  avatar($('pAva'),me.name,me.avatar)}
+function fillProfile(r){const me=r.me;STREAK=me.streak;points=me.points;HIST=new Set(r.days);HIST_LIVE=true;RANK=r.rankAll;fillMe(me);$('pCal')._view=0;drawMonth($('pCal'))}
 function avatar(el,name,url){el.textContent=(name||'?')[0].toUpperCase();if(url){const i=new Image();i.alt='';i.onload=()=>{el.textContent='';el.appendChild(i)};i.src=url}}
-function openSheet(which='you'){sheetFrom=document.activeElement;if(API)API.profile().then(r=>{if(r)fillProfile(r)});$('sStreak').textContent=STREAK.toLocaleString('en-US');$('sTrees').textContent=(412+orchard).toLocaleString('en-US');$('sPoints').textContent=points.toLocaleString('en-US');
+function openSheet(which='you'){sheetFrom=document.activeElement;
+  // on Reddit: what the server last said, at once (never the mock-up's numbers), then the fresh profile
+  if(API){fillMe(live.me?{...live.me,streak:STREAK,points}:{streak:STREAK,trees:0,points,name:'…'});API.profile().then(r=>{if(r)fillProfile(r)})}
+  else{$('sStreak').textContent=STREAK.toLocaleString('en-US');$('sTrees').textContent=(412+orchard).toLocaleString('en-US');$('sPoints').textContent=points.toLocaleString('en-US')}
   $('pCal')._view=0;drawMonth($('pCal'));tab(which);$('sheet').classList.add('show');$('sheet').setAttribute('aria-hidden','false');setTimeout(()=>$('sClose').focus(),50)}
 function closeSheet(){$('sheet').classList.remove('show');$('sheet').setAttribute('aria-hidden','true');sheetFrom&&sheetFrom.focus&&sheetFrom.focus()}
 $('me').addEventListener('pointerdown',e=>e.stopPropagation());
@@ -761,5 +859,5 @@ $('tYou').addEventListener('click',()=>tab('you'));$('tBoard').addEventListener(
 $('sRank').addEventListener('click',()=>tab('board'));
 for(const b of document.querySelectorAll('.period button'))b.addEventListener('click',()=>{period=b.dataset.p;for(const x of document.querySelectorAll('.period button'))x.setAttribute('aria-pressed',String(x===b));drawBoard()});
 addEventListener('keydown',e=>{if(e.key==='Escape'&&$('sheet').classList.contains('show'))closeSheet()});
-window.__hanami={kinds:()=>KINDS,gov:()=>({...gov,total:PT.length}),open:w=>openSheet(w),get points(){return points},season:i=>setSeason(i,true),mode:m=>next(cur,m),get cur(){return cur},solve(q){const p=cur;p.quiet=!!q;for(const c of p.cells){p.rot[c]=0;p.turns[c]=Math.ceil(p.turns[c]/4)*4;p.tiles[c].firstChild.style.transform=`rotate(${p.turns[c]*90}deg)`}if(update(p,true)){p.done=true;setTimeout(()=>finish(p),360)}}};
+window.__hanami={build:(mask,seed)=>{const t=buildTree(mask,seed,'zen');t.el.remove();return t},kinds:()=>KINDS,gov:()=>({...gov,total:PT.length,active:PT.filter(p=>!p.off).length}),open:w=>openSheet(w),get points(){return points},season:i=>setSeason(i,true),mode:m=>next(cur,m),get cur(){return cur},solve(q){const p=cur;p.quiet=!!q;for(const c of p.cells){p.rot[c]=0;p.turns[c]=Math.ceil(p.turns[c]/4)*4;p.tiles[c].firstChild.style.transform=`rotate(${p.turns[c]*90}deg)`}if(update(p,true)){p.done=true;setTimeout(()=>finish(p),360)}}};
 }

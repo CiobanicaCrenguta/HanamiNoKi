@@ -137,6 +137,9 @@ async function ensureUser(uid: string): Promise<void> {
 async function addPoints(uid: string, gained: number): Promise<void> {
   if (gained <= 0) return
   const week = K.lbWeek(isoWeek())
+  // a name for the board row, even when this solve came before any init
+  // (sent again from the outbox after init failed)
+  await ensureUser(uid)
   await Promise.all([
     redis.hIncrBy(K.stats(uid), 'points', gained),
     redis.zIncrBy(K.lbAll, uid, gained),
@@ -172,17 +175,52 @@ async function dailyResult(
   }
 }
 
-/** Where `moves` sits among today's players: share who needed more. */
+/**
+ * Where `moves` sits among today's players: the share who needed more.
+ * Counted from the day's histogram (a few dozen fields however many play):
+ * Devvit's by-score zRange returns at most 1000 members, so counting the
+ * set's members would stall at 1000 on a busy day.
+ */
 async function standing(
   day: string,
   moves: number,
 ): Promise<{betterThan: number; players: number}> {
-  const players = await redis.zCard(K.dayMoves(day))
+  const [players, hist] = await Promise.all([
+    redis.zCard(K.dayMoves(day)),
+    redis.hGetAll(K.dayHist(day)),
+  ])
   if (players <= 1) return {betterThan: 100, players}
-  const worse = await redis.zRange(K.dayMoves(day), moves + 1, '+inf', {
-    by: 'score',
-  })
-  return {betterThan: Math.round((100 * worse.length) / (players - 1)), players}
+  let counted = 0
+  let worse = 0
+  for (const [m, n] of Object.entries(hist)) {
+    counted += num(n)
+    if (num(m) > moves) worse += num(n)
+  }
+  if (counted !== players) {
+    // a solve caught between its two writes: count the set's members instead
+    const more = await redis.zRange(K.dayMoves(day), moves + 1, '+inf', {
+      by: 'score',
+      limit: {count: players, offset: 0},
+    })
+    worse = more.length
+  }
+  return {betterThan: Math.round((100 * worse) / (players - 1)), players}
+}
+
+/** A day's first solve by `uid`: counted once in the player set and histogram. */
+export async function recordMoves(
+  day: string,
+  uid: string,
+  moves: number,
+): Promise<void> {
+  await Promise.all([
+    redis.zAdd(K.dayMoves(day), {member: uid, score: moves}),
+    redis.hIncrBy(K.dayHist(day), `${moves}`, 1),
+  ])
+  await Promise.all([
+    redis.expire(K.dayMoves(day), 8 * 86_400),
+    redis.expire(K.dayHist(day), 8 * 86_400),
+  ])
 }
 
 async function bloom(day: string): Promise<void> {
@@ -265,7 +303,11 @@ export async function solveLevel(
   const L = req.level
   const spec = level(L)
   if (!spec) throw new BadReq('no such level', 404)
-  const game = makeGame(SHAPES[spec.shape], spec.seed, 'zen')
+  // a level that isn't open yet is refused before any work is done on it
+  const before = uid ? await readLevels(uid) : undefined
+  if (before && L > before.max + 1)
+    throw new BadReq('that level is not open yet', 403)
+  const game = makeGame(spec.mask, spec.seed, 'zen')
   const r = replay(game, checkTaps(req.taps))
   if (!r.ok) throw new BadReq(`not a solve: ${r.reason}`)
   const moves = r.moves
@@ -284,8 +326,7 @@ export async function solveLevel(
       me: await guestMe(),
       saved: false,
     }
-  const before = await readLevels(uid)
-  if (L > before.max + 1) throw new BadReq('that level is not open yet', 403)
+  if (!before) throw new BadReq('no progress read')
   const prev = before.best[L - 1] ?? 0
   const improved = !prev || moves < prev
   let gained = 0
@@ -359,7 +400,7 @@ export async function solveDaily(
           ? num(s.streak) + 1
           : 1
     await Promise.all([
-      redis.zAdd(K.dayMoves(day), {member: uid, score: moves}),
+      recordMoves(day, uid, moves),
       redis.zAdd(K.days(uid), {member: day, score: today}),
       redis.hSet(K.stats(uid), {
         best: `${Math.max(streak, num(s.best))}`,
@@ -369,7 +410,6 @@ export async function solveDaily(
       }),
       redis.hIncrBy(K.stats(uid), 'trees', 1),
     ])
-    await redis.expire(K.dayMoves(day), 8 * 86_400)
     await addPoints(uid, fresh.points)
     await bloom(day)
   }

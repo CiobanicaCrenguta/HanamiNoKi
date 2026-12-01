@@ -2,8 +2,10 @@
 export const K = {
   /** hash: moves, par, points, at (a user's solve of one daily tree) */
   dailySolve: (uid: string, day: string) => `u:${uid}:d:${day}`,
-  /** zset member=uid score=moves: today's results, for "better than X%" */
+  /** zset member=uid score=moves: who solved that day (the player count) */
   dayMoves: (day: string) => `d:${day}:moves`,
+  /** hash moves → players: that day's results, for "better than X%" */
+  dayHist: (day: string) => `d:${day}:hist`,
   /** counter: trees grown by everyone that day (the community tree) */
   blossoms: (day: string) => `d:${day}:blossoms`,
   /** zset member=day score=dayNum: the month calendar */
@@ -11,6 +13,8 @@ export const K = {
   /** zset member=uid score=points */
   lbAll: 'lb:all',
   lbWeek: (week: string) => `lb:w:${week}`,
+  /** hash day → post id: the day's Hanami post (scheduler, menu or install) */
+  posts: 'posts',
   /** hash level → best moves on the garden path */
   levels: (uid: string) => `u:${uid}:lv`,
   /** hash: points, trees, streak, best, last, since, band, storms, lv (highest level solved) */

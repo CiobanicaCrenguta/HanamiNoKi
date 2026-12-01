@@ -1,3 +1,6 @@
+.count.wait{visibility:hidden}
+/* pinch zoom stays available; a quick double tap on a tile must not zoom */
+html{touch-action:manipulation}
 /* The inline post in the feed. It has to paint fast and stay still unless touched:
    one static SVG print of painted art layers, eight CSS petals, no animation loop. */
 :root{--washi:#FBEDE9;--momo:#E58C9E;--beni:#D33A55;--sumi:#2A2233;--plum:#5E3550;--ground:#3A2535;

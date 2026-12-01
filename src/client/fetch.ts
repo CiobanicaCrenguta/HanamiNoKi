@@ -13,7 +13,7 @@ import {
   type ZenSolveRsp,
 } from '../shared/api.ts'
 
-/** JSON over fetch. Returns undefined on any failure: the game keeps playing offline. */
+/** JSON over fetch. Returns undefined on any failure (or after 10 s): the game keeps playing offline. */
 async function call<T>(path: string, body?: unknown): Promise<T | undefined> {
   let rsp: Response
   try {
@@ -24,6 +24,7 @@ async function call<T>(path: string, body?: unknown): Promise<T | undefined> {
         ...(body === undefined ? {} : {'Content-Type': 'application/json'}),
       },
       method: body === undefined ? 'GET' : 'POST',
+      signal: AbortSignal.timeout(10_000),
     })
   } catch (err) {
     console.error(`HTTP error: ${err instanceof Error ? err.message : err}`)

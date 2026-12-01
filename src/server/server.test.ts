@@ -19,13 +19,15 @@ import {LEVEL_COUNT, level} from '../shared/hanami/levels.ts'
 import type {Game} from '../shared/hanami/puzzle.ts'
 import {makeGame, turnBy} from '../shared/hanami/puzzle.ts'
 import {SHAPES, type ShapeName} from '../shared/hanami/shapes.ts'
-import {dailyTree, nextBand, pickZen} from './hanami.ts'
+import {dailyTree, nextBand, pickZen, recordMoves} from './hanami.ts'
 import {K} from './keys.ts'
 import {onReq} from './server.ts'
 import {FakeRedis} from './test/fake-redis.ts'
 import {clock, dayKey} from './time.ts'
 
 const fake = new FakeRedis()
+const posted: string[] = []
+let failPost = false
 let server: Server
 let base: string
 const NOV30 = Date.parse('2026-11-30T09:00:00Z')
@@ -40,10 +42,14 @@ before(async () => {
   const r = reddit as any
   r.getCurrentUsername = async () => 'crenguta'
   r.getSnoovatarUrl = async () => 'https://example/snoo.png'
-  r.submitCustomPost = async () => ({
-    id: 't3_new',
-    url: 'https://reddit/t3_new',
-  })
+  r.submitCustomPost = async (o: {title: string}) => {
+    if (failPost) throw Error('reddit is down')
+    posted.push(o.title)
+    return {
+      id: `t3_${posted.length}`,
+      url: `https://reddit/t3_${posted.length}`,
+    }
+  }
 
   server = createServer((req, rsp) => {
     const user = req.headers['x-test-user']
@@ -68,6 +74,8 @@ after(async () => {
 beforeEach(() => {
   fake.clear()
   clock.now = () => NOV30
+  posted.length = 0
+  failPost = false
 })
 
 async function get<T>(path: string, user?: string): Promise<[number, T]> {
@@ -248,6 +256,22 @@ test('better-than: share of today’s players who needed more moves', async () =
   assert.equal(init.today.result?.betterThan, 50)
 })
 
+test('better-than stays exact past 1000 players (Devvit caps a by-score range)', async () => {
+  const day = '2026-11-30'
+  for (let i = 0; i < 1200; i++) await recordMoves(day, `t2_p${i}`, 999)
+  const [, fast] = await post<DailySolveRsp>(
+    Endpoint.DailySolve,
+    {day, taps: winTaps(dailyTree(day).game)},
+    't2_fast',
+  )
+  assert.equal(fast.result.players, 1201)
+  assert.equal(fast.result.betterThan, 100)
+  // a day without the histogram (recorded before it existed) counts the set
+  await redis.del(K.dayHist(day))
+  const [, again] = await get<InitRsp>(Endpoint.Init, 't2_fast')
+  assert.equal(again.today.result?.betterThan, 100)
+})
+
 test('zen: solve the issued tree, earn points, get the next one', async () => {
   const [, init] = await get<InitRsp>(Endpoint.Init, 't2_a')
   const t = init.zen.tree
@@ -353,7 +377,7 @@ test('zen difficulty: picks near the band, follows the player', () => {
 const levelGame = (L: number): Game => {
   const l = level(L)
   if (!l) throw Error(`no level ${L}`)
-  return makeGame(SHAPES[l.shape], l.seed, 'zen')
+  return makeGame(l.mask, l.seed, 'zen')
 }
 
 test('levels: open in order, stars, points only for a better solve', async () => {
@@ -447,6 +471,26 @@ test('level table: every level matches its measured par and difficulty', () => {
     assert.equal(a.par, l.par, `par of level ${L}`)
     assert.equal(a.d, l.d, `D of level ${L}`)
   }
+})
+
+test('daily post: the scheduler posts once a day, the menu always can', async () => {
+  const cron = () =>
+    post<object>(Endpoint.OnCronDailyPost, {data: {}, name: 'daily-post'})
+  assert.deepEqual(await cron(), [200, {}])
+  assert.deepEqual(posted, ['Hanami: grow today’s tree (Monday, November 30)'])
+  await cron() // a second run the same day posts nothing
+  assert.equal(posted.length, 1)
+  const [, menu] = await post<{navigateTo: string}>(Endpoint.OnMenuNewPost, {})
+  assert.equal(menu.navigateTo, 'https://reddit/t3_2')
+  assert.equal(posted.length, 2)
+  // the next day: a failed post gives the day back, and the retry posts
+  clock.now = () => NOV30 + 86_400_000
+  failPost = true
+  assert.equal((await cron())[0], 500)
+  failPost = false
+  await cron()
+  assert.equal(posted.at(-1), 'Hanami: grow today’s tree (Tuesday, December 1)')
+  assert.equal(posted.length, 3)
 })
 
 test('404 and wrong method', async () => {

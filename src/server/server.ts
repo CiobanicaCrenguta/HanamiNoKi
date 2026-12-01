@@ -1,6 +1,6 @@
 import {once} from 'node:events'
 import type {IncomingMessage, ServerResponse} from 'node:http'
-import {context, reddit} from '@devvit/web/server'
+import {context} from '@devvit/web/server'
 import type {PartialJsonValue} from '@devvit/web/shared'
 import {
   type DailySolveReq,
@@ -21,7 +21,7 @@ import {
   solveLevel,
   solveZen,
 } from './hanami.ts'
-import {dayKey} from './time.ts'
+import {newPost, scheduledPost} from './posts.ts'
 
 export async function onReq(
   reqMsg: IncomingMessage,
@@ -83,7 +83,7 @@ async function route(
       break
     }
     case Endpoint.OnMenuNewPost: {
-      const post = await reddit.submitCustomPost({title: postTitle()})
+      const post = await newPost()
       rsp = {
         navigateTo: post.url,
         showToast: {appearance: 'success', text: 'Today’s Hanami tree is up.'},
@@ -91,7 +91,15 @@ async function route(
       break
     }
     case Endpoint.OnAppInstall:
-      await reddit.submitCustomPost({title: postTitle()})
+      await newPost()
+      rsp = {}
+      break
+    case Endpoint.OnCronDailyPost:
+      console.log(
+        (await scheduledPost())
+          ? 'daily post: posted'
+          : 'daily post: already posted today',
+      )
       rsp = {}
       break
     default:
@@ -99,17 +107,6 @@ async function route(
       rsp = {error: 'not found', status: 404}
   }
   writeJson(200, rsp, rspMsg)
-}
-
-function postTitle(): string {
-  const d = new Date(`${dayKey()}T12:00:00Z`)
-  const date = d.toLocaleDateString('en-US', {
-    day: 'numeric',
-    month: 'long',
-    timeZone: 'UTC',
-    weekday: 'long',
-  })
-  return `Hanami: grow today’s tree (${date})`
 }
 
 async function readJson<T>(reqMsg: IncomingMessage): Promise<T> {
