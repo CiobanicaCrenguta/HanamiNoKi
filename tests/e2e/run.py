@@ -813,10 +813,50 @@ async def main(names):
     return 0 if ok else 1
 
 
+PHONE_SAMPLER = """(()=>{const m={w:0,h:0,sw:0,sceneH:0,n:0};window.__vp=m;
+  const id=setInterval(()=>{m.w=Math.max(m.w,innerWidth);m.h=Math.max(m.h,innerHeight);m.n++;
+    m.sw=Math.max(m.sw,document.documentElement.scrollWidth);m.sceneH=Math.max(m.sceneH,document.getElementById('scene').getBoundingClientRect().height)},50);
+  m.stop=()=>clearInterval(id)})()"""
+
+
+async def S23_phone_slide(r):
+    """On a phone, a tree waiting off-screen or sliding in never makes the page wider than the screen."""
+    # A wider page made the phone stretch the fixed landscape to it: the ground, hills and mountains dropped below the
+    # screen while the next tree waited and slid in, and the tree hung in the sky. Desktop contexts never showed it.
+    ctx = await r.b.new_context(viewport={'width': 390, 'height': 700}, device_scale_factor=3, is_mobile=True, has_touch=True)
+    r.ctxs.append(ctx)
+    pg = await ctx.new_page()
+    pg.on('pageerror', lambda e: r.errors.append(f'pageerror: {e}'))
+    pg.on('console', lambda m: r.errors.append(m.text) if m.type == 'error' else None)
+    await pg.goto(f'{B}/zen.html?user=t2_s23')
+    await pg.wait_for_function("window.__hanami&&window.__hanami.cur&&document.querySelectorAll('.tree').length===1", timeout=15000)
+    await pg.wait_for_timeout(800)
+    await ev(pg, PHONE_SAMPLER)
+    await solve(pg)  # Zen: the next tree is built off-screen at 1.25 s and slides in at 3.4 s
+    await pg.wait_for_timeout(6000)
+    await pg.click('.tabbar button[data-m="level"]')  # Garden: level 1 slides in, then level 2 from its Next level
+    await pg.wait_for_timeout(1200)
+    await pg.click('.lv[data-l="1"]')
+    await pg.wait_for_timeout(2400)
+    await solve(pg)
+    await pg.wait_for_function("document.getElementById('lCard').classList.contains('show')", timeout=8000)
+    await pg.wait_for_timeout(600)
+    await pg.click('#lNext')
+    await pg.wait_for_timeout(2400)
+    await pg.click('.tabbar button[data-m="daily"]')  # and a tab change
+    await pg.wait_for_timeout(2400)
+    m = await ev(pg, 'window.__vp')
+    level = await ev(pg, "window.__hanami.cur.mode")
+    check(m['n'] > 200, f'the sampler barely ran: {m}')
+    check(m['sw'] <= 390 and m['w'] == 390 and m['h'] == 700 and round(m['sceneH']) == 700,
+          f"the page grew past the phone's screen while a tree changed: {m}")
+    return f"{m['n']} samples through a Zen change, two Garden levels and a tab change: the page stays 390x700 ({level})"
+
+
 for f in (S0_build, S1_first_daily, S2_second_player, S3_reopen, S4_garden_entry, S5_levels, S6_replays,
           S7_reload_progress, S8_episodes, S9_zen_tabs, S10_tab_states, S11_ledger, S12_guest, S13_failures,
           S14_rollover, S15_viewports, S16_keyboard, S17_a11y, S18_performance, S19_soak, S20_reduced_motion,
-          S21_parity, S22_light_change):
+          S21_parity, S22_light_change, S23_phone_slide):
     scenario(f)
 
 if __name__ == '__main__':

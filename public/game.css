@@ -53,7 +53,7 @@ body{overflow:hidden;background:var(--ground);color:var(--sumi);font:500 16px/1.
 @keyframes sway{from{transform:rotate(-1.6deg)}to{transform:rotate(1.4deg)}}
 
 /* the board */
-.stage{position:absolute;left:0;top:0;width:100%;height:100%;z-index:4;pointer-events:none}
+.stage{position:absolute;left:0;top:0;width:100%;height:100%;z-index:4;pointer-events:none;overflow:hidden;overflow:clip}
 .tree{position:absolute;will-change:transform;pointer-events:auto}
 .board{position:absolute;left:0;top:0;display:grid;transition:opacity .45s}
 .tile{position:relative;border:0;padding:0;border-radius:14%;background-color:var(--tile);background-image:var(--fiber);background-size:110px 110px;aspect-ratio:1;box-shadow:inset 0 0 0 1px rgba(42,34,51,.07),inset 0 -3px 7px rgba(94,53,80,.07),0 2px 0 rgba(94,53,80,.13),0 7px 16px rgba(94,53,80,.10);cursor:pointer;transition:background .6s,box-shadow .6s;outline:none;overflow:visible}
