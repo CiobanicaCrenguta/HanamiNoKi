@@ -26,7 +26,7 @@
     "@devvit/test": "0.15.4",
     "@devvit/web": "0.15.4",
     "@fontsource/figtree": "^5.3.0",
-    "@fontsource/shippori-mincho-b1": "^5.3.0",
+    "@fontsource/shippori-mincho-b1": "^5.3.1",
     "@types/node": "24.19.2",
     "devvit": "0.15.4",
     "esbuild": "0.28.2",
